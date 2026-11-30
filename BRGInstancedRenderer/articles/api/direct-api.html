@@ -263,8 +263,12 @@
 <td>Set full TRS. Light probes are not re-sampled automatically.</td>
 </tr>
 <tr>
-<td><code>void SetInstanceColor(int globalSlotIndex, Color32 color)</code></td>
-<td>Set per-instance color. Requires <strong>Enable Per-Instance Color</strong> on the <a href="../configuration/rendering.html">Config</a>.</td>
+<td><code>void SetInstanceShaderUserValue(int globalSlotIndex, uint value)</code></td>
+<td>Set the instance's shader user value. Requires <strong>Renderer Shader User Value</strong> on the <a href="../configuration/rendering.html">Config</a>.</td>
+</tr>
+<tr>
+<td><code>void SetInstanceShaderUserValueColor(int globalSlotIndex, Color32 color)</code></td>
+<td>Same, packing a color into the value.</td>
 </tr>
 <tr>
 <td><code>void SampleInstanceLightProbe(int globalSlotIndex, float3 position)</code></td>

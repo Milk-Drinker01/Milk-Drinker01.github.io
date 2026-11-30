@@ -129,8 +129,18 @@
 <td>30s</td>
 <td>Seconds to keep an unused prototype (zero references) alive before auto-purging. Allows fast re-registration during scene transitions. 0 = purge on next frame.</td>
 </tr>
+<tr>
+<td><strong>Enable CPU Instance Data</strong></td>
+<td>bool</td>
+<td>false</td>
+<td>Keeps a CPU copy of every instance's position, rotation, scale, and prototype — plus its shader user value when that is enabled — for features that read instances on the CPU. Costs about 42 bytes of RAM per instance slot. Required by <a href="surface-cache-gi.html">Surface Cache GI</a>.</td>
+</tr>
 </tbody>
 </table>
+<h2 id="cpu-instance-data">CPU Instance Data</h2>
+<p>Instance transforms normally live only in GPU buffers. <strong>Enable CPU Instance Data</strong> keeps a mirror of them in RAM so CPU-side features can read what is where.</p>
+<p>Leave it off unless something needs it. The only feature that currently requires it is <a href="surface-cache-gi.html">Surface Cache GI</a>, which will do nothing without it.</p>
+<p>The cost is roughly <strong>42 bytes of RAM per instance slot</strong> — note <em>slot</em>, not live instance, so it scales with your allocated pool capacity rather than with how many instances you happen to be drawing.</p>
 <div class="TIP">
 <h5>Tip</h5>
 <p>If you know your scene's approximate instance count, set the initial chunk and pool capacities high enough to avoid runtime growth. Alternatively, use <a href="gathered-allocations.html">Gathered Allocations</a> to record peak values automatically.</p>

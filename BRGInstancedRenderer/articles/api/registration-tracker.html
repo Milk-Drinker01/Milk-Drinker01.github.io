@@ -241,7 +241,7 @@ tracker.Initialize(); // calls InitializeCallback after connecting
 <tr>
 <td><strong>color</strong></td>
 <td>Color32</td>
-<td>Per-instance color tint. Requires <strong>Enable Per-Instance Color</strong> on the <a href="../getting-started/brg-instanced-renderer-config.html">Config</a>. <strong>Not uploaded by <code>WriteChunk</code>, <code>AddInstance</code>, or <code>AddInstances</code></strong> — those paths only upload <code>position</code> / <code>rotation</code> / <code>scale</code> / <code>signatureIndex</code>. To apply color, call <code>StageColor(link, color)</code> (or <code>SetColorUnsafe(link, color)</code>) after the chunk is written, typically from <code>ChunkWritten</code> / <code>OnChunkWritten</code>.</td>
+<td>Per-instance color tint. Requires <strong>Renderer Shader User Value</strong> on the <a href="../getting-started/brg-instanced-renderer-config.html">Config</a>. <strong>Not uploaded by <code>WriteChunk</code>, <code>AddInstance</code>, or <code>AddInstances</code></strong> — those paths only upload <code>position</code> / <code>rotation</code> / <code>scale</code> / <code>signatureIndex</code>. To apply color, call <code>StageShaderUserValueColor(link, color)</code> (or <code>SetShaderUserValueColorUnsafe(link, color)</code>) after the chunk is written, typically from <code>ChunkWritten</code> / <code>OnChunkWritten</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -846,6 +846,24 @@ int protoIndex = tracker.RegisterRenderSignature(sig);
 </tr>
 </tbody>
 </table>
+<h2 id="renderer-shader-user-value">Renderer Shader User Value</h2>
+<p>Each instance can carry one <code>uint</code>, exposed to shaders as <code>unity_RendererUserValue</code>. Turn it on with <strong>Renderer Shader User Value</strong> on the <a href="../configuration/rendering.html">Config</a>; it costs 4 bytes per instance.</p>
+<p>Per-instance color lives in this value. Every write method comes in two forms:</p>
+<ul>
+<li><code>*ShaderUserValue(..., uint value)</code> — writes the raw value, for whatever you want to pack into it.</li>
+<li><code>*ShaderUserValueColor(..., Color32 color)</code> — packs a color into the value in the encoding the <code>BRGIR_Color</code> ShaderGraph subgraph expects.</li>
+</ul>
+<pre><code class="lang-csharp">// as a color, decoded by the BRGIR_Color subgraph
+tracker.StageShaderUserValueColor(link, new Color32(80, 160, 60, 255));
+
+// as a raw uint, decoded however your shader likes
+tracker.StageShaderUserValue(link, packedFlags);
+</code></pre>
+<p>Writes go through the same three submission paths as transforms — <a href="#tracked-staging">tracked staging</a>, <a href="#unsafe-direct-modification">unsafe direct</a>, and <a href="#batched-unsafe-writes">batched</a> — and are listed in each section below.</p>
+<div class="NOTE">
+<h5>Note</h5>
+<p><strong>Renamed in 1.7.0.</strong> This was previously per-instance color, with methods named <code>StageColor</code>, <code>SetColorUnsafe</code>, <code>StageColorBatch</code>, <code>SetColorBatchUnsafe</code>, the <code>GPUColorEntry</code> struct, and <code>PackColor</code>. All of those still exist as deprecated shims that forward to the new names, so existing code keeps working; the config field migrates its serialized value automatically.</p>
+</div>
 <h2 id="tracked-staging">Tracked Staging</h2>
 <p>For most use cases, you should use the staged <code>Stage*</code> API. These methods accumulate per-slot writes and merge them so that multiple updates to the same instance within one frame collapse into a single GPU write. The staged changes are flushed automatically during <code>BRGRenderer</code>'s next update.</p>
 <table>
@@ -877,8 +895,12 @@ int protoIndex = tracker.RegisterRenderSignature(sig);
 <td>Update full TRS.</td>
 </tr>
 <tr>
-<td><code>StageColor(InstanceLink \| int slot, Color32)</code></td>
-<td>Update per-instance color.</td>
+<td><code>StageShaderUserValue(InstanceLink \| int slot, uint)</code></td>
+<td>Update the instance's shader user value.</td>
+</tr>
+<tr>
+<td><code>StageShaderUserValueColor(InstanceLink \| int slot, Color32)</code></td>
+<td>Update the shader user value from a packed color.</td>
 </tr>
 <tr>
 <td><code>StageSetEnabled(InstanceLink \| int slot, bool)</code></td>
@@ -892,7 +914,7 @@ int protoIndex = tracker.RegisterRenderSignature(sig);
 </table>
 <pre><code class="lang-csharp">// move + color + enable in one frame -&gt; single merged GPU write
 tracker.StageMoveAndRotate(link, newPos, newRot);
-tracker.StageColor(link, Color.red);
+tracker.StageShaderUserValueColor(link, Color.red);
 tracker.StageSetEnabled(link, true);
 </code></pre>
 <h3 id="batched-staging">Batched Staging</h3>
@@ -910,14 +932,14 @@ tracker.StageSetEnabled(link, true);
 <td>Stage a batch of TRS patches, merging with any pending writes per slot. Entries whose <code>flags</code> have no patch bits set are skipped.</td>
 </tr>
 <tr>
-<td><code>StageColorBatch(NativeArray&lt;BRGRenderer.GPUColorEntry&gt; entries, int count)</code></td>
-<td>Stage a batch of colors, merging with any pending writes per slot.</td>
+<td><code>StageShaderUserValueBatch(NativeArray&lt;BRGRenderer.GPUShaderUserValueEntry&gt; entries, int count)</code></td>
+<td>Stage a batch of shader user values, merging with any pending writes per slot.</td>
 </tr>
 </tbody>
 </table>
 <pre><code class="lang-csharp">// entries filled by a Burst job, then submitted in one call
 tracker.StageTRSBatch(patchEntries, count);
-tracker.StageColorBatch(colorEntries, count);
+tracker.StageShaderUserValueBatch(colorEntries, count);
 </code></pre>
 <h2 id="unsafe-direct-modification">Unsafe Direct Modification</h2>
 <p>The <code>*Unsafe</code> variants are direct pass-throughs to <code>BRGRenderer</code> with no buffering, no merging, and no conflict resolution. Use them only when you know what you're doing — for example, in performance-critical hot paths where you've already deduplicated writes yourself, or when you need writes to land immediately.</p>
@@ -950,8 +972,12 @@ tracker.StageColorBatch(colorEntries, count);
 <td>Full TRS.</td>
 </tr>
 <tr>
-<td><code>SetColorUnsafe(InstanceLink \| int slot, Color32)</code></td>
-<td>Direct color write.</td>
+<td><code>SetShaderUserValueUnsafe(InstanceLink \| int slot, uint)</code></td>
+<td>Direct shader user value write.</td>
+</tr>
+<tr>
+<td><code>SetShaderUserValueColorUnsafe(InstanceLink \| int slot, Color32)</code></td>
+<td>Direct write, packing a color into the value.</td>
 </tr>
 <tr>
 <td><code>SetEnabledUnsafe(InstanceLink \| int slot, bool)</code></td>
@@ -982,14 +1008,14 @@ tracker.StageColorBatch(colorEntries, count);
 <td>Bulk-stage TRS patches directly. <code>slotIndices[i]</code> <strong>must</strong> match <code>entries[i].slotIndex</code>. Entries carrying the scale flag may be modified in place.</td>
 </tr>
 <tr>
-<td><code>SetColorBatchUnsafe(NativeArray&lt;BRGRenderer.GPUColorEntry&gt; entries, int count)</code></td>
-<td>Bulk-stage per-instance colors directly.</td>
+<td><code>SetShaderUserValueBatchUnsafe(NativeArray&lt;BRGRenderer.GPUShaderUserValueEntry&gt; entries, int count)</code></td>
+<td>Bulk-stage shader user values directly.</td>
 </tr>
 </tbody>
 </table>
 <pre><code class="lang-csharp">// job wrote patches[] + slots[] + colorEntries[]; submit in two calls
 tracker.SetTRSBatchUnsafe(patches, slots, count);
-tracker.SetColorBatchUnsafe(colorEntries, count);
+tracker.SetShaderUserValueBatchUnsafe(colorEntries, count);
 </code></pre>
 <h3 id="batch-entry-structs">Batch Entry Structs</h3>
 <p>Both structs live on <code>BRGRenderer</code> and are Burst-compatible, so a job can write them directly.</p>
@@ -1002,10 +1028,10 @@ tracker.SetColorBatchUnsafe(colorEntries, count);
     public float3 scale;
 }
 
-public struct GPUColorEntry
+public struct GPUShaderUserValueEntry
 {
     public uint slotIndex;
-    public uint packedColor;     // see BRGRegistrationTracker.PackColor
+    public uint value;           // for color, see PackShaderUserValueColor
 }
 </code></pre>
 <p>Helpers on <code>BRGRegistrationTracker</code> for filling those structs from inside a Burst job:</p>
@@ -1030,8 +1056,8 @@ public struct GPUColorEntry
 <td>Flag bit — this entry writes scale.</td>
 </tr>
 <tr>
-<td><code>static uint PackColor(in Color32 color)</code></td>
-<td>Packs a <code>Color32</code> into the GPU encoding used by <code>GPUColorEntry.packedColor</code>. Burst-compatible.</td>
+<td><code>static uint PackShaderUserValueColor(in Color32 color)</code></td>
+<td>Packs a <code>Color32</code> into the GPU encoding the <code>BRGIR_Color</code> subgraph expects, for <code>GPUShaderUserValueEntry.value</code>. Burst-compatible.</td>
 </tr>
 </tbody>
 </table>
@@ -1040,10 +1066,10 @@ public struct GPUColorEntry
 <p>Mixing staged and unsafe writes on the same slot in the same frame is undefined — pick one path.</p>
 </blockquote>
 <blockquote>
-<p><strong>Same-path duplicates are unsafe too.</strong> The direct/unsafe write path is append-only: two <code>*Unsafe</code> calls on the same slot in one frame — or two calls to the equivalent <code>BRGRenderer.SetInstance*</code> methods on the same slot in one frame — race, landing in a single GPU dispatch with an arbitrary winner. Partial-flag TRS writes (e.g. two <code>SetPositionUnsafe</code> + a <code>SetRotationUnsafe</code> in the same frame) can also lose components. The same applies inside a batch: <code>SetTRSBatchUnsafe</code> / <code>SetColorBatchUnsafe</code> arrays must not contain two entries pointing at the same <code>slotIndex</code>. If your code path might touch the same slot more than once per frame, use <code>Stage*</code> or the <code>Stage*Batch</code> overloads — they deduplicate in the tracker dictionary and are safe against this. Some <code>BRGRenderer</code> direct methods carry the same warning in their XML doc comments.</p>
+<p><strong>Same-path duplicates are unsafe too.</strong> The direct/unsafe write path is append-only: two <code>*Unsafe</code> calls on the same slot in one frame — or two calls to the equivalent <code>BRGRenderer.SetInstance*</code> methods on the same slot in one frame — race, landing in a single GPU dispatch with an arbitrary winner. Partial-flag TRS writes (e.g. two <code>SetPositionUnsafe</code> + a <code>SetRotationUnsafe</code> in the same frame) can also lose components. The same applies inside a batch: <code>SetTRSBatchUnsafe</code> / <code>SetShaderUserValueBatchUnsafe</code> arrays must not contain two entries pointing at the same <code>slotIndex</code>. If your code path might touch the same slot more than once per frame, use <code>Stage*</code> or the <code>Stage*Batch</code> overloads — they deduplicate in the tracker dictionary and are safe against this. Some <code>BRGRenderer</code> direct methods carry the same warning in their XML doc comments.</p>
 </blockquote>
 <blockquote>
-<p><strong>Removed slots never inherit stale writes.</strong> <code>RemoveInstance</code> and <code>RemoveUnsafe</code> flush any pending direct TRS patches, color writes, and sig overrides onto the dying instance before the slot can be reused. A same-frame remove → re-add always receives only the new instance's data. This is a floor guarantee (&quot;writes never outlive a slot&quot;) on top of the general &quot;one write per slot per frame&quot; rule — it doesn't add per-frame dedup to the direct path, it just prevents cross-instance contamination.</p>
+<p><strong>Removed slots never inherit stale writes.</strong> <code>RemoveInstance</code> and <code>RemoveUnsafe</code> flush any pending direct TRS patches, shader user value writes, and sig overrides onto the dying instance before the slot can be reused. A same-frame remove → re-add always receives only the new instance's data. This is a floor guarantee (&quot;writes never outlive a slot&quot;) on top of the general &quot;one write per slot per frame&quot; rule — it doesn't add per-frame dedup to the direct path, it just prevents cross-instance contamination.</p>
 </blockquote>
 <h2 id="chunkwritten-event">ChunkWritten Event</h2>
 <p>When <code>WriteChunk</code> is called, the underlying GPU writes may be deferred (e.g. for a buffer resize). The <code>ChunkWritten</code> event fires once per primary chunk after all of its sub-chunks (primary + overflow) have completed their writes, so you can safely call <code>GetInstanceLink</code> afterward.</p>

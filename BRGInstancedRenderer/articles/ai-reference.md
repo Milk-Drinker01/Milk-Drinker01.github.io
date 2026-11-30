@@ -36,7 +36,7 @@ All paths below are inside the BRGInstancedRenderer package folder in the Unity 
 | Singleton (`BRGRenderer`) full API | `Runtime/Scripts/Core/BRGInstancedRenderer.cs` + partials (`.Batches.cs`, `.Chunks.cs`, `.Culling.cs`, `.Debug.cs`, `.HZB.cs`, `.Prototypes.cs`, `.SpeedTree.cs`, `.Upload.cs`) |
 | Working custom-registerer example (uses `Stage*` patterns) | `Examples/Scripts/BRGRegistererExample.cs` |
 | Per-instance color via `InstanceLink` on a real terrain (uses `GetInstanceLink` + `*Unsafe`) | `Examples/Scripts/TerrainTreeRandomColor.cs` |
-| Full runtime add/remove pattern — click to chop trees (`StageRemove`) or plant new prototypes at runtime (`RegisterRenderSignatureFromPrefab` + `AddInstance` + `StageColor`) | `Examples/Scripts/TerrainTreeChopper.cs` (paired scene: `Examples/Demos/Terrain Tree Chopper.unity`) |
+| Full runtime add/remove pattern — click to chop trees (`StageRemove`) or plant new prototypes at runtime (`RegisterRenderSignatureFromPrefab` + `AddInstance` + `StageShaderUserValueColor`) | `Examples/Scripts/TerrainTreeChopper.cs` (paired scene: `Examples/Demos/Terrain Tree Chopper.unity`) |
 | **All three per-frame submission paths side by side** (Simple `Stage*` / per-instance `*Unsafe` / Burst-job-fed `Set*BatchUnsafe`), plus `OnChunkWritten` link caching and bounds padding for animated instances | `Examples/Demos/Scripts/InstanceLinkWaveDemo.cs` |
 | Reference terrain implementation | `Runtime/Scripts/Registerers/Terrain/TerrainBRGRegisterer.cs` + `.Trees.cs` / `.Details.cs` / `.Details.Extraction.cs` partials |
 | Pre-extracted terrain data (skip `TerrainData` readback at load) | `Runtime/Scripts/Registerers/Terrain/BRGExtractedTerrainData.cs` + `Editor/Scripts/Registerers/BRGExtractedTerrainDataBaker.cs` |
@@ -75,14 +75,14 @@ An `InstanceLink` is the handle you pass to every per-instance modification call
 - Returned by `MoveInstanceToChunk(source, dest, instanceData)` when moving between chunks.
 - Looked up by logical index via `GetInstanceLink(chunkLink, localIndex)` — where `localIndex` is `0..GetTotalChunkInstanceCount(chunkLink) - 1` and spans primary + overflow chunks transparently. Use this for chunks populated by `WriteChunk` (not `AddInstance`), or any time you need the link for the Nth instance in a chunk.
 
-**How to use one:** pass to any `Stage*` or `*Unsafe` method on the tracker (or, inside a registerer subclass, on `this`). Examples: `tracker.StageColor(link, color)`, `tracker.SetPositionUnsafe(link, pos)`, `tracker.StageRemove(link)`.
+**How to use one:** pass to any `Stage*` or `*Unsafe` method on the tracker (or, inside a registerer subclass, on `this`). Examples: `tracker.StageShaderUserValueColor(link, color)`, `tracker.SetPositionUnsafe(link, pos)`, `tracker.StageRemove(link)`.
 
 **Timing:** `WriteChunk` does not necessarily complete its GPU upload on the same frame — the write can be deferred (e.g. for a buffer resize). Do **not** call `GetInstanceLink` immediately after `WriteChunk` and assume the link is valid; the slot indices aren't guaranteed to exist yet. Instead, grab links from **inside the `ChunkWritten` event handler** (or `OnChunkWritten(int chunkId)` override in a subclass), which fires once per primary chunk after primary + all overflow sub-chunks have finished writing. That's the only path that's guaranteed safe. If you really need a link before the callback fires, check `link.IsValid` before using it.
 
 **Reference patterns:**
 - `Examples/Scripts/BRGRegistererExample.cs` — stores `InstanceLink`s in a list as instances are added (`AddInstance` return value) and modifies them later with `Stage*` calls for batch updates.
-- `Examples/Scripts/TerrainTreeRandomColor.cs` — sits next to a `TerrainBRGRegisterer`, subscribes to `OnTreeChunkWritten(ChunkLink, NativeArray<int>)`, then uses `Registration.GetInstanceLink(chunk, i)` + `Registration.SetColorUnsafe(link, color)` to apply a one-shot random color per tree.
-- `Examples/Scripts/TerrainTreeChopper.cs` — the fullest runtime add/remove example. Caches `InstanceLink`s per chunk on `OnTreeChunkWritten`, uses `StageRemove(link)` to chop trees inside a click radius, and on right-click plants a new instance via `Registration.RegisterRenderSignatureFromPrefab` + `Registration.AddInstance` + `StageColor`. Also demonstrates `UnregisterRenderSignature` cleanup on disable. Paired scene: `Examples/Demos/Terrain Tree Chopper.unity`.
+- `Examples/Scripts/TerrainTreeRandomColor.cs` — sits next to a `TerrainBRGRegisterer`, subscribes to `OnTreeChunkWritten(ChunkLink, NativeArray<int>)`, then uses `Registration.GetInstanceLink(chunk, i)` + `Registration.SetShaderUserValueColorUnsafe(link, color)` to apply a one-shot random color per tree.
+- `Examples/Scripts/TerrainTreeChopper.cs` — the fullest runtime add/remove example. Caches `InstanceLink`s per chunk on `OnTreeChunkWritten`, uses `StageRemove(link)` to chop trees inside a click radius, and on right-click plants a new instance via `Registration.RegisterRenderSignatureFromPrefab` + `Registration.AddInstance` + `StageShaderUserValueColor`. Also demonstrates `UnregisterRenderSignature` cleanup on disable. Paired scene: `Examples/Demos/Terrain Tree Chopper.unity`.
 - `Examples/Demos/Scripts/InstanceLinkWaveDemo.cs` — the per-frame animation reference. Resolves links in `OnChunkWritten` into a `NativeArray<int>` of global slots (compacting out invalid ones), then animates them every frame from a Burst job. Implements all three submission paths behind an `UpdateMode` enum so they can be profiled against each other. Also shows the bounds-padding pattern for moving instances.
 
 ## The three submission paths
@@ -93,28 +93,28 @@ There are **three** ways to modify existing instances. `Examples/Demos/Scripts/I
 
 ```csharp
 StagePosition(slot, pos);
-StageColor(slot, color);
+StageShaderUserValueColor(slot, color);
 ```
 
 **2. `*Unsafe` (per-instance direct).** Bypasses the tracker dictionary and forwards each call straight to `BRGRenderer`. You must guarantee **at most one write per slot per frame** yourself. Faster than `Stage*` but still one call per instance.
 
 ```csharp
 SetPositionUnsafe(slot, pos);
-SetColorUnsafe(slot, color);
+SetShaderUserValueColorUnsafe(slot, color);
 ```
 
 **3. `Set*BatchUnsafe` (batched direct) — fastest at scale.** Submits a whole `NativeArray` of pre-built entries in a single call, skipping both the per-instance call overhead and the merge dictionary. Designed to be fed directly by a Burst job. Same one-write-per-slot contract as mode 2 — and additionally, the array must not contain two entries with the same `slotIndex`.
 
 ```csharp
 SetTRSBatchUnsafe(patches, slots, count);   // slots[i] MUST match patches[i].slotIndex
-SetColorBatchUnsafe(colorEntries, count);
+SetShaderUserValueBatchUnsafe(colorEntries, count);
 ```
 
-There are also **tracked batch** overloads — `StageTRSBatch(entries, count)` and `StageColorBatch(entries, count)` — which take the same arrays but route them through the merging path. Use these when you want array-submission ergonomics but still need per-slot dedup.
+There are also **tracked batch** overloads — `StageTRSBatch(entries, count)` and `StageShaderUserValueBatch(entries, count)` — which take the same arrays but route them through the merging path. Use these when you want array-submission ergonomics but still need per-slot dedup.
 
 **Entry structs** (on `BRGRenderer`, both Burst-compatible so a job can write them):
 - `GPUTRSPatchEntry { uint slotIndex; uint flags; float3 position; float4 rotation; float3 scale; }` — 48 bytes. `flags` uses `BRGRegistrationTracker.kPatchPosition` (1), `kPatchRotation` (2), `kPatchScale` (4). Set only the bits you're writing.
-- `GPUColorEntry { uint slotIndex; uint packedColor; }` — pack via `BRGRegistrationTracker.PackColor(in Color32)`.
+- `GPUShaderUserValueEntry { uint slotIndex; uint value; }` — for color, pack via `BRGRegistrationTracker.PackShaderUserValueColor(in Color32)`.
 
 **Rules that apply across all paths:** mixing `Stage*` and `*Unsafe` on the same slot in one frame is undefined; two direct/unsafe writes to one slot in one frame race (arbitrary winner, and partial-flag TRS writes can lose components). Default to `Stage*` for gameplay code; reach for the batch paths when you're updating thousands of instances per frame from a job.
 
@@ -126,7 +126,7 @@ There are also **tracked batch** overloads — `StageTRSBatch(entries, count)` a
 - Lifecycle: `Instance`, `HasInstance`, `IsInitialized`, `Dispose`, `Shutdown`, `Reinitialize`, `RuntimeRefresh`
 - Registration: `RegisterRenderSignatureFromPrefab`, `RegisterRenderSignaturesFromPrefab`, `RegisterRenderSignature`, `UnregisterRenderSignature`, `PurgeUnusedPrototypes`, `GetPrototype`, `GetPrototypeRefCount`, `GetPrototypeInstanceCount`
 - Chunks: `AllocateChunk`, `WriteChunk`, `FreeChunk`, `IsChunkValid`, `GetChunkGeneration`, `GetChunkInstanceCount`, `GetChunkBounds`, `GetChunkPoolCount`, `GetChunkPoolIndex`, `GetPoolOccupancy`, `RecalculateChunkBounds`, `SetChunkEnabled`, `GetChunkEnabled`
-- Direct instance modification: `SetInstancePosition`, `SetInstanceRotation`, `SetInstanceScale`, `MoveAndRotateInstance`, `MoveInstance`, `SetInstanceColor`, `SetInstanceEnabled`, `IsInstanceEnabled`, `SampleInstanceLightProbe`, `AddInstance`, `AppendInstances`, `RemoveInstance`
+- Direct instance modification: `SetInstancePosition`, `SetInstanceRotation`, `SetInstanceScale`, `MoveAndRotateInstance`, `MoveInstance`, `SetInstanceShaderUserValue`, `SetInstanceShaderUserValueColor`, `SetInstanceEnabled`, `IsInstanceEnabled`, `SampleInstanceLightProbe`, `AddInstance`, `AppendInstances`, `RemoveInstance`
 - Buffer / memory: `CompactBuffers`, `ShiftInstances`, `FlushStagedUploads`, `GetMemoryBreakdown`, `AllocatedBufferMemory`
 - Crossfade / probes: `SnapAllCrossfadeStates`, `SnapCrossfadeState`, `CrossfadeTimeScale`, `ResampleAllLightProbes` (runtime density and LOD-bias scaling are now per-group via `BRGPrototypeGroup`, not on the singleton)
 
@@ -137,11 +137,11 @@ There are also **tracked batch** overloads — `StageTRSBatch(entries, count)` a
 - Chunks: `MaxInstancesPerChunk`, `AllocChunk`, `WriteChunk`, `ReleaseChunk`, `RecalculateChunkBounds`, `SetChunkEnabled`, `GetChunkEnabled`, `SetRenderEnabled`
 - Instance lifecycle: `AddInstance`, `AddInstances`, `MoveInstanceToChunk`
 - Lookups: `GetInstanceLink`, `GetTotalChunkInstanceCount`, `GetOverflowChunkCount`, `GetPerChunkInstanceCounts`
-- Staged writes: `StagePosition`, `StageRotation`, `StageScale`, `StageMoveAndRotate`, `StageMove`, `StageColor`, `StageSetEnabled`, `StageRemove`
-- Staged batch writes: `StageTRSBatch`, `StageColorBatch`
-- Unsafe direct writes: `SetPositionUnsafe`, `SetRotationUnsafe`, `SetScaleUnsafe`, `MoveAndRotateUnsafe`, `MoveUnsafe`, `SetColorUnsafe`, `SetEnabledUnsafe`, `RemoveUnsafe`, `SampleLightProbeUnsafe`
-- Unsafe batch writes: `SetTRSBatchUnsafe`, `SetColorBatchUnsafe`
-- Batch helpers: `kPatchPosition` / `kPatchRotation` / `kPatchScale` (const uint flag bits), `PackColor(in Color32)` (static, Burst-compatible)
+- Staged writes: `StagePosition`, `StageRotation`, `StageScale`, `StageMoveAndRotate`, `StageMove`, `StageShaderUserValue`, `StageShaderUserValueColor`, `StageSetEnabled`, `StageRemove`
+- Staged batch writes: `StageTRSBatch`, `StageShaderUserValueBatch`
+- Unsafe direct writes: `SetPositionUnsafe`, `SetRotationUnsafe`, `SetScaleUnsafe`, `MoveAndRotateUnsafe`, `MoveUnsafe`, `SetShaderUserValueUnsafe`, `SetShaderUserValueColorUnsafe`, `SetEnabledUnsafe`, `RemoveUnsafe`, `SampleLightProbeUnsafe`
+- Unsafe batch writes: `SetTRSBatchUnsafe`, `SetShaderUserValueBatchUnsafe`
+- Batch helpers: `kPatchPosition` / `kPatchRotation` / `kPatchScale` (const uint flag bits), `PackShaderUserValueColor(in Color32)` (static, Burst-compatible)
 
 **`BRGRegisterer`** (MonoBehaviour subclass entry point)
 - Implement: `OnInitialize`, `OnShutdown` (abstract); `OnChunkWritten(int chunkId)` (virtual)
@@ -173,7 +173,8 @@ There are also **tracked batch** overloads — `StageTRSBatch(entries, count)` a
 - **Prototype prefabs should carry a `BRGPrototypeExtraData` component even with no overrides set.** Its presence is what makes the editor bake tight cull bounds into that component's `prefitCullBounds` and save them into the prefab; without it, bounds are measured during registration instead (slower, and needs a readable mesh). The bake is queued on prefab import and runs on a delayed callback, not inside the import itself. Prefabs producing more than one render signature are skipped. When building a `RenderSignature` by hand for procedural meshes, populate `asset.prefitCullBounds` yourself — one `PrefitCullBounds { centre, radius, cylRadius }` per LOD index, `radius > 0` to be valid. Config toggle **Allow Fallback Runtime Bounds Fitting** (formerly `fitCullBoundsToVertices`) governs the fallback path.
 - **Terrain tree index arrays are non-owning views.** `TerrainBRGRegisterer.GetChunkOwnedTrees(chunkId)` and the `NativeArray<int>` passed to `OnTreeChunkWritten` are sub-array views into internal storage, **not** copies. Never dispose them, and don't cache them across frames — they're invalidated by the next tree rebuild. Always check `.IsCreated` before use (they return `default` when trees aren't registered or the chunk is unknown). The array's order matches the chunk's `InstanceLink` order, so index `i` in the array corresponds to `GetInstanceLink(chunk, i)`; its values index into `CachedTreeInstanceData` / `TerrainData.treeInstances`.
 - **GPU upload validator (editor-only debug tool).** Toggle **Debug Validate Uploads** on the Config (session-only — resets on editor restart). A CPU mirror replays every upload / clear / patch / override / color command at dispatch time and compares against GPU readbacks every `DebugUploadValidationInterval` flush passes (0 = manual via `DebugValidateUploadsNow()`). Mismatches log the pool / chunk / proto and the slot's last two writers (op + render cycle). Verifies `rotScale`, sig bits, color, and pool refs; deliberately skips matrix-derived fields (`positionOrBoundsCenter`, `padOrMaxScale`) and masks slots hit by duplicate same-dispatch writes. GPU readback cost is nontrivial — leave off unless investigating a write-correctness bug.
-- **The `color` field on `InstanceData` is NOT uploaded by `WriteChunk`, `AddInstance`, or `AppendInstances`.** All three paths only upload `position` / `rotation` / `scale` / `signatureIndex` (verified: they share the same `GPUStagedInstanceData` packing which has no color slot). Setting `color` on `InstanceData` is silently ignored. To apply per-instance color, call `StageColor(link, color)` (or `SetColorUnsafe(link, color)`) after the chunk is written — typically from `OnChunkWritten`. Per-instance color also requires **Enable Per-Instance Color** in the [Config](../configuration/rendering.md).
+- **The `color` field on `InstanceData` is NOT uploaded by `WriteChunk`, `AddInstance`, or `AppendInstances`.** All three paths only upload `position` / `rotation` / `scale` / `signatureIndex` (verified: they share the same `GPUStagedInstanceData` packing which has no color slot). Setting `color` on `InstanceData` is silently ignored. To apply per-instance color, call `StageShaderUserValueColor(link, color)` (or `SetShaderUserValueColorUnsafe(link, color)`) after the chunk is written — typically from `OnChunkWritten`. It also requires **Renderer Shader User Value** in the [Config](configuration/rendering.md) (`enableShaderUserValue`), since the color is packed into that per-instance `uint`.
+- **1.7.0 renamed the color API to Renderer Shader User Value (RSUV).** `StageColor` -> `StageShaderUserValueColor`, `SetColorUnsafe` -> `SetShaderUserValueColorUnsafe`, `StageColorBatch` -> `StageShaderUserValueBatch`, `SetColorBatchUnsafe` -> `SetShaderUserValueBatchUnsafe`, `GPUColorEntry` -> `GPUShaderUserValueEntry` (field `packedColor` -> `value`), `PackColor` -> `PackShaderUserValueColor`, `SetInstanceColor` -> `SetInstanceShaderUserValueColor`, config `enablePerInstanceColor` -> `enableShaderUserValue`. Every old name survives as an `[Obsolete]` shim, and the config field carries `[FormerlySerializedAs]`, so old code and old assets keep working. Each method also has a raw-`uint` sibling without the `Color` suffix. The ShaderGraph include was renamed `BRG_ShaderFeatures` -> `BRGIR_ShaderFeatures`.
 - For instances that move at runtime, pad your `WriteChunk` bounds by the maximum displacement they'll travel. Otherwise instances will get chunk-culled at peak motion (rising above or falling below the tight initial bounds). See `Examples/Demos/Scripts/InstanceLinkWaveDemo.cs` for the pattern (`new Bounds(center, new Vector3(w, amplitude*2+1, d))`).
 - `Stage*` and `*Unsafe` cannot be safely used on the same slot in the same frame, and `*Unsafe` cannot be used twice on the same slot in the same frame either. See the Stage* vs *Unsafe section above.
 

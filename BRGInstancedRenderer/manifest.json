@@ -322,10 +322,30 @@
     },
     {
       "type": "Conceptual",
+      "source_relative_path": "articles/configuration/ray-tracing.md",
+      "output": {
+        ".html": {
+          "relative_path": "articles/configuration/ray-tracing.html"
+        }
+      },
+      "version": ""
+    },
+    {
+      "type": "Conceptual",
       "source_relative_path": "articles/configuration/rendering.md",
       "output": {
         ".html": {
           "relative_path": "articles/configuration/rendering.html"
+        }
+      },
+      "version": ""
+    },
+    {
+      "type": "Conceptual",
+      "source_relative_path": "articles/configuration/surface-cache-gi.md",
+      "output": {
+        ".html": {
+          "relative_path": "articles/configuration/surface-cache-gi.html"
         }
       },
       "version": ""

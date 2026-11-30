@@ -105,10 +105,10 @@
 <td>Combines multiple sub-meshes of a prefab or LOD into a single mesh, baking their offset transforms into the vertices. When disabled, only the first mesh of each LOD is used and child offset transforms are ignored — no combining and no per-prefab mesh allocations.</td>
 </tr>
 <tr>
-<td><strong>Enable Per-Instance Color</strong></td>
+<td><strong>Renderer Shader User Value</strong></td>
 <td>bool</td>
 <td>false</td>
-<td>Enables storing a color per-instance. This color can be read using the included BRGIR_Color ShaderGraph subgraph. Adds 4 bytes of GPU buffer memory per instance.</td>
+<td>Stores one <code>uint</code> per instance, read in shaders as <code>unity_RendererUserValue</code>. Per-instance color is stored here and can be read with the included <code>BRGIR_Color</code> ShaderGraph subgraph. Adds 4 bytes of GPU buffer memory per instance. See <a href="../features/rendering-features.html#renderer-shader-user-value">Renderer Shader User Value</a>.</td>
 </tr>
 <tr>
 <td><strong>Enable SpeedTree Wind</strong></td>

@@ -91,7 +91,7 @@
 <p><code>InstanceLinkWaveDemo</code> is a working <a href="custom-registerer.html">Custom Registerer</a> included in the <code>Examples/Demos</code> folder. It moves and tints a grid of instances every frame, with an <strong>Update Mode</strong> dropdown comparing <strong>the three ways to submit those updates</strong>.</p>
 <p>A Burst job computes the new positions and colors regardless of mode — the dropdown selects only <em>how</em> the results reach the GPU, so the three paths can be profiled against each other on identical data.</p>
 <blockquote>
-<p>Per-instance color requires <strong>Enable Per-Instance Color</strong> on the <a href="../configuration/rendering.html">Config</a>. The <code>color</code> field on <code>InstanceData</code> is not uploaded by <code>WriteChunk</code> — color is set only through the staging paths below.</p>
+<p>Per-instance color requires <strong>Renderer Shader User Value</strong> on the <a href="../configuration/rendering.html">Config</a> — the color is packed into that value. The <code>color</code> field on <code>InstanceData</code> is not uploaded by <code>WriteChunk</code>, so color is set only through the staging paths below.</p>
 </blockquote>
 <h2 id="the-three-update-modes">The Three Update Modes</h2>
 <table>
@@ -106,19 +106,19 @@
 <tbody>
 <tr>
 <td><strong>Simple</strong></td>
-<td><code>StagePosition</code> + <code>StageColor</code> per instance</td>
+<td><code>StagePosition</code> + <code>StageShaderUserValueColor</code> per instance</td>
 <td>Yes</td>
 <td>Slowest</td>
 </tr>
 <tr>
 <td><strong>Unsafe</strong></td>
-<td><code>SetPositionUnsafe</code> + <code>SetColorUnsafe</code> per instance</td>
+<td><code>SetPositionUnsafe</code> + <code>SetShaderUserValueColorUnsafe</code> per instance</td>
 <td>No</td>
 <td>Faster</td>
 </tr>
 <tr>
 <td><strong>Batched</strong></td>
-<td><code>SetTRSBatchUnsafe</code> + <code>SetColorBatchUnsafe</code>, two calls total</td>
+<td><code>SetTRSBatchUnsafe</code> + <code>SetShaderUserValueBatchUnsafe</code>, two calls total</td>
 <td>No</td>
 <td>Fastest at scale</td>
 </tr>
@@ -129,7 +129,7 @@
 <pre><code class="lang-csharp">for (int i = 0; i &lt; _count; i++)
 {
     StagePosition(_slots[i], _patches[i].position);
-    StageColor(_slots[i], _colors32[i]);
+    StageShaderUserValueColor(_slots[i], _colors32[i]);
 }
 </code></pre>
 <h3 id="unsafe">Unsafe</h3>
@@ -137,15 +137,15 @@
 <pre><code class="lang-csharp">for (int i = 0; i &lt; _count; i++)
 {
     SetPositionUnsafe(_slots[i], _patches[i].position);
-    SetColorUnsafe(_slots[i], _colors32[i]);
+    SetShaderUserValueColorUnsafe(_slots[i], _colors32[i]);
 }
 </code></pre>
 <h3 id="batched">Batched</h3>
 <p>Two calls submit the job's entry arrays directly into the core staging buffers. Same one-write-per-slot contract as Unsafe mode, but without the per-instance call overhead — this is the mode to use when you're updating thousands of instances per frame.</p>
 <pre><code class="lang-csharp">SetTRSBatchUnsafe(_patches, _slots, _count);
-SetColorBatchUnsafe(_colorEntries, _count);
+SetShaderUserValueBatchUnsafe(_colorEntries, _count);
 </code></pre>
-<p>The Burst job writes <code>BRGRenderer.GPUTRSPatchEntry</code> and <code>BRGRenderer.GPUColorEntry</code> structs directly, using <code>BRGRegistrationTracker.kPatchPosition</code> for the flag bits and <code>BRGRegistrationTracker.PackColor</code> to encode the color:</p>
+<p>The Burst job writes <code>BRGRenderer.GPUTRSPatchEntry</code> and <code>BRGRenderer.GPUShaderUserValueEntry</code> structs directly, using <code>BRGRegistrationTracker.kPatchPosition</code> for the flag bits and <code>BRGRegistrationTracker.PackShaderUserValueColor</code> to encode the color:</p>
 <pre><code class="lang-csharp">patches[i] = new BRGRenderer.GPUTRSPatchEntry
 {
     slotIndex = slot,
@@ -153,10 +153,10 @@ SetColorBatchUnsafe(_colorEntries, _count);
     position  = pos
 };
 
-colorEntries[i] = new BRGRenderer.GPUColorEntry
+colorEntries[i] = new BRGRenderer.GPUShaderUserValueEntry
 {
-    slotIndex   = slot,
-    packedColor = BRGRegistrationTracker.PackColor(color)
+    slotIndex = slot,
+    value     = BRGRegistrationTracker.PackShaderUserValueColor(color)
 };
 </code></pre>
 <p>See <a href="registration-tracker.html#batched-unsafe-writes">Batched Unsafe Writes</a> for the full API and struct layouts.</p>

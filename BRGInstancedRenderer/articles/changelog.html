@@ -88,7 +88,35 @@
 <h1 id="changelog">Changelog</h1>
 
 <hr>
-<h2 id="160">1.6.0</h2>
+<h2 id="170--2026-11-29">1.7.0 — 2026-11-29</h2>
+<h3 id="new-features">New Features</h3>
+<ul>
+<li>Added experimental support for Surface Cache Global Illumination (requires Unity 6000.7.0b11+)</li>
+<li>Added support for HDRP Ray Tracing</li>
+<li>Added support for World Streamer 2 out of the box</li>
+<li>Added optional CPU mirror of instance data (required for SCGI support)</li>
+</ul>
+<h3 id="breaking-changes">Breaking Changes</h3>
+<ul>
+<li>Replaced per-instance color with Renderer Shader User Value (RSUV). Nothing changes for most people using per-instance color — it can be packed into RSUV the same way it is today.</li>
+<li>Renamed <code>BRG_ShaderFeatures</code> to <code>BRGIR_ShaderFeatures</code></li>
+</ul>
+<h3 id="bug-fixes">Bug Fixes</h3>
+<ul>
+<li>Fixed render pipeline patches failing when in C# debug mode</li>
+<li>Fixed <code>BRG_HZBGeneration</code> shader errors in Metal builds on HDRP with MSAA on macOS</li>
+</ul>
+<h2 id="162--2026-11-02">1.6.2 — 2026-11-02</h2>
+<ul>
+<li>Rebind shader bindings after pressing &quot;Clear&quot; on tracked shader variants</li>
+<li>Clarified data mismatch when using pre-baked terrain info</li>
+</ul>
+<h2 id="161--2026-10-30">1.6.1 — 2026-10-30</h2>
+<ul>
+<li>Fixed HDRP patch for Unity 6.5+ (thanks @EVG!)</li>
+<li>Fixed URP texture grass shader not being properly disabled in HDRP (thanks @EVG!)</li>
+</ul>
+<h2 id="160--2026-10-29">1.6.0 — 2026-10-29</h2>
 <ul>
 <li>Added Lossy Shadow Occlusion Culling — culls more shadows than normal shadow occlusion culling, but can incorrectly cull some shadows that would normally show on screen</li>
 <li>Added a &quot;Disable Crossfade&quot; runtime graphics toggle</li>
@@ -257,7 +285,7 @@
 <li>Optimized Point Light shadow culling</li>
 <li>Distance Density scaling is now multiplied by global density scaling for a correct combined result</li>
 </ul>
-<h3 id="bug-fixes">Bug Fixes</h3>
+<h3 id="bug-fixes-1">Bug Fixes</h3>
 <ul>
 <li>Fixed rendering on Adreno mobile GPUs</li>
 <li>Fixed occlusion culling breaking when changing resolution scale or using upscalers on both URP and HDRP</li>

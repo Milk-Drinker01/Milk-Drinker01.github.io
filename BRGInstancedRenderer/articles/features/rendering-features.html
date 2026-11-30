@@ -91,8 +91,14 @@
 <p>BRG Instanced Renderer supports several per-instance rendering features that integrate directly with Unity's rendering pipeline.</p>
 <h4 id="rendering-layers">Rendering Layers</h4>
 <p>Per-prototype rendering layer masks for selective lighting, decal filtering, and custom pass filtering. Automatically read from each prefab's MeshRenderer settings and respected during all rendering passes including shadows.</p>
-<h4 id="per-instance-color">Per-Instance Color</h4>
-<p>Optional per-instance color tinting. When enabled on the <a href="../getting-started/brg-instanced-renderer-config.html">Config</a>, each instance can have a unique color applied as a tint. Useful for vegetation color variation, team coloring, or debug visualization.</p>
+<h4 id="renderer-shader-user-value">Renderer Shader User Value</h4>
+<p>Optional per-instance <code>uint</code>, read in shaders as <code>unity_RendererUserValue</code>. Enable <strong>Renderer Shader User Value</strong> on the <a href="../getting-started/brg-instanced-renderer-config.html">Config</a>; it adds 4 bytes per instance.</p>
+<p><strong>Per-instance color is stored here.</strong> The included <code>BRGIR_Color</code> ShaderGraph subgraph unpacks the value into a color, so vegetation color variation, team coloring, and debug visualization work exactly as before — pass a <code>Color32</code> to the <code>*ShaderUserValueColor</code> methods and the subgraph decodes it.</p>
+<p>Because the underlying storage is a raw <code>uint</code>, you can also pack whatever else you want into it — flags, an index, a packed pair of values — and read it directly in a shader instead of going through the color subgraph. See <a href="../api/registration-tracker.html#renderer-shader-user-value">Renderer Shader User Value</a> for the write API.</p>
+<div class="NOTE">
+<h5>Note</h5>
+<p>Before 1.7.0 this was <strong>Enable Per-Instance Color</strong>, and the write methods were named <code>StageColor</code> / <code>SetColorUnsafe</code> and so on. The old names still work but are deprecated; the serialized config value migrates automatically.</p>
+</div>
 <h4 id="vr-support">VR Support</h4>
 <p>Both <strong>Single Pass Instanced</strong> and <strong>Dual Camera</strong> stereo rendering modes are fully supported. No additional configuration is needed.</p>
 <h4 id="shader-compatibility">Shader Compatibility</h4>

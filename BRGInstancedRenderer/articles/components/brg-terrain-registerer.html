@@ -450,6 +450,11 @@ TerrainBRGRegisterer.TreeRenderDistance = float.MaxValue;
 <li>The component works outside of play mode for editor preview</li>
 <li>Individual terrain trees can be selected and edited directly in the Scene View using the terrain tree selector tool</li>
 </ul>
+<h2 id="world-streamer-2">World Streamer 2</h2>
+<p>Splitting a terrain with <strong>World Streamer 2</strong> is handled automatically. When WS2 divides a terrain that has a BRG Terrain Registerer on it, the component is copied onto every split terrain along with its settings — no manual re-adding, and no per-split reconfiguration.</p>
+<p>A split terrain only receives a registerer when it genuinely came from the source: its center must fall inside the source terrain's bounds, and its tree and detail prototype lists must match the source's. Terrains that already have a registerer are left alone.</p>
+<p>If the source terrain used a <a href="brg-extracted-terrain-data.html">Pre-Extracted Terrain Data</a> asset, each split gets its own freshly created asset rather than sharing the source's — the payload is per-terrain, so sharing one would be wrong. The new assets start empty; bake them as usual.</p>
+<p>The console reports how many terrains received a registerer, and the whole operation collapses into a single undo step.</p>
 <h2 id="notes">Notes</h2>
 <ul>
 <li>One BRG Terrain Registerer per Terrain GameObject.</li>
